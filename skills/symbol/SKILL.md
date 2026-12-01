@@ -19,3 +19,5 @@ Clone the https://gitlab.com/kicad/libraries/klc standard. This includes a means
 - Combine/stack pins whenever possible! Do not use legacy stacking, create a proper pin group that displays these pin number groups.
 - Render the symbol as an image to confirm that it looks correct. kicad-cli should be able to assist here.
 - Pins that are internally connected should be handled properly as well as a jumper group.
+- Use standard schematic passive graphics (resistor zigzag or standard small body, capacitor plates, inductor coils, diode/LED triangle and bar) — never draw passives as generic rectangular IC boxes.
+- Mark custom power rail symbols with `(power)`, keeping positive power rail graphics pointing UP (pin at bottom) and ground/negative rail graphics pointing DOWN (pin at top).
