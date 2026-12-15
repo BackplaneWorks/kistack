@@ -21,6 +21,7 @@ Check this installations resources/panelizePresets/default.json and panelize_ui_
 - Write strict json.
 - Generate a versioned panel without overwriting the source in a "build" subdirectory
 - Check the generated panel before notifying the user, ensuring that it looks proper from the baord file level as well as in render.
+- When writing or updating a `.fab.json` for the panelized board, set `"panelized": true` in `options` and measure the outer panel `width_mm` and `height_mm`.
 
 ## Preferred starting values
 
