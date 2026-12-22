@@ -19,6 +19,10 @@ This skill is not for selecting specific parts/part numbers, and you shouldn't d
 
 ### Mandatory Schematic Quality Rules
 
+- **NEVER use KiCad global labels (`global_label`).** This applies to single-sheet and multi-sheet designs, including connections between blocks and all power rails.
+- **On one sheet**, wire nearby pins directly, especially passives, pull-ups, pull-downs and decoupling capacitors. For individual signals that span a distance or cross blocks, use conventional local net labels (`label`). Matching names connect anywhere on the same sheet.
+- **Group related signals into buses** (`bus` with `bus_entry` for each breakout). Use buses for SPI, I2C, UART, GPIO banks, data and address lines, and multi-channel groups. Give each member wire its matching local net name.
+- **Between sheets**, use hierarchical sheets. Wire the pins of the parent’s `sheet` symbol and give each corresponding `hierarchical_label` in the child the exact same name. Carry groups through hierarchical bus pins and labels.
 - **Always use proper KiCad power symbols (`power:GND`, `power:+3V3`, `power:+5V`, `power:VDD`, `power:VBAT`, `power:VBUS`, `power:VSS`, etc.) — NEVER substitute plain local or global text labels (`GND`, `+3V0`, `VDD`, `VBUS`, etc.) for power symbols.** If a needed rail name does not exist in `power:`, place an existing `power:` symbol and rename its value.
 - **Keep power symbols in proper locations and orientations:** positive power rail symbols (`+3V3`, `+5V`, `VDD`, `VBAT`, `VBUS`, etc.) must **ALWAYS point UP** above components, and `GND` / negative power rail symbols (`VSS`, `-5V`, etc.) must **ALWAYS point DOWN** below components. Keep power symbols, their stems, and rail text clear of all component bodies, wires, and other labels.
 - **Always use standard schematic passive graphics** (`Device:R_Small_US` / `Device:R_Small`, `Device:C_Small`, `Device:L_Small`, `Device:D_Small`, `Device:LED_Small`). **Never draw passives as generic rectangular IC boxes.**
@@ -30,7 +34,7 @@ This skill is not for selecting specific parts/part numbers, and you shouldn't d
 
 - **A new project or root schematic:** `kicad_edit {path: "<abs>/boards/<name>/<name>.kicad_sch", create: {paper: "A3", title: "...", rev: "A"}, ops: [...]}`. `create: true` takes the defaults (A4, no title block). The `.kicad_pro` is written beside it when the folder has no project. Keep one project per folder, with the `.kicad_pro`, `.kicad_sch` and `.kicad_pcb` sharing its name. Choose the paper size for the design (A3 or larger for anything beyond a few parts) rather than cramming an A4.
 - **A new board:** `kicad_edit {path: "<abs>/boards/<name>/<name>.kicad_pcb", create: {layers: 4, thickness: 1.6, size: [w, h]}, ops: [...]}` gives the copper layers with a stackup and a rectangular outline. Then follow the layout skills.
-- **A new hierarchical sub-sheet** is not a `create`: add its sheet symbol to the schematic above it and KiCad writes the sheet's file. `{add: [{sheet: {name: "Power", file: "power.kicad_sch", at: [x, y], pins: [{name: "VIN", side: "left", type: "input"}, {name: "VOUT", side: "right", type: "output"}], paper: "A3", title: "Power"}}]}`. The answer gives each sheet pin's position; wire to those in the parent. Fill the sheet with the ops that follow in the same call (`{add: [...], sheet: "Power"}`), and give every sheet pin a hierarchical label with the same text inside the sheet (`{label: {text: "VIN", at: ..., type: "hier"}}`). Always pass the root schematic as `path`, also when working inside a sub-sheet.
+- **A new hierarchical sub-sheet** is not a `create`: add its sheet symbol to the schematic above it and KiCad writes the sheet's file. `{add: [{sheet: {name: "Control", file: "control.kicad_sch", at: [x, y], pins: [{name: "ENABLE", side: "left", type: "input"}, {name: "READY", side: "right", type: "output"}], paper: "A3", title: "Control"}}]}`. The answer gives each sheet pin's position; wire to those in the parent. Fill the sheet with the ops that follow in the same call (`{add: [...], sheet: "Control"}`), and give every sheet pin a hierarchical label with the same text inside the sheet (`{label: {text: "ENABLE", at: ..., type: "hier"}}`). Always pass the root schematic as `path`, also when working inside a sub-sheet.
 - **Nothing is ever overwritten.** `create` on a path that exists is refused, and so is a new sheet whose `file` exists; when that happens, drop `create` (or pick a free file name) and edit what is there. Do not delete or move a file to get around the refusal. If a call fails after it created files or sheets, they stay: send the remaining ops again without `create` and without adding the sheets a second time.
 
 After creating, carry on exactly as for an existing schematic: follow every rule below, resolve `schematic_lint` warnings, run ERC, and inspect renders.
@@ -41,7 +45,7 @@ Resolve the configured schematic from the project root's `.backplane.json` (`pro
 
 ### How to draw the schematic
 
-You can move anything around and label things. Generally, do most wiring with labels instead of drawing lines, with an important exception listed further below. Ensure all labels have 50mil text size.
+Use 50 mil text for all net labels.
 
 You should color related nets so they stand out (e.g., SPI1 is one color, I2C2 is another, power supply lines are divided by purpose, etc.). Critically, don't just lazily color all of the nets in a single block the same color unless this truly makes sense.
 
@@ -71,7 +75,7 @@ You will need to modify symbols of ICs to make passives look good. Do not make o
 
 Place all passives per previous instructions, but place them in obvious banks or in proper locations before boxing items in. Place them alone, then put them in the box so we don’t wind up with a nasty pile of labeled unobvious passives.
 
-Wire them up logically next to the component where it makes sense (for example, pull-downs/ups and decoupling). This is the exception to the "use nets" rule, these will need to be wired with normal wires, not nets, for the most part. Passives are an exception to the general "use labels instead of lines" rule. Use power symbols as well instead of labels for VDD, GND, +3V3, etc. these sort of nets need to be obvious, more than just a label. If a power symbol does not exist with that name, just rename an existing one. Preference is the default GND symbol for ground, VDD for positive power supplies (outline arrow pointing up), and VSS for negative power supplies (filled arrow pointing down). Ground must ALWAYS point down. Positive power supplies must ALWAYS point up. Negative power supplies must ALWAYS point down. Always ensure that these do not overlap with text, including their wires! 
+Wire passives directly to the pins they serve. For custom rail names, rename the value of the appropriate power symbol. Prefer GND for ground, VDD for positive supplies and VSS for negative supplies.
 
 If using PWR_FLAG symbols, put them near the source of the power supply rather than randomly on the sheet.
 
@@ -96,6 +100,10 @@ If you need something like a voltage regulator, an oscillator, or small stuff li
 Lastly the schematic should be somewhat compact, so if there is a lot of white space bring stuff closer together on the sheet so it's easier to read
 
 Again, if you think you are done, check the whole schematic, for falsely rotated, misplaced, ugly text, overlapping stuff, illogical stuff, hard to read schematics, too much white space. and go back into fixing mode to fix them. You might need to loop around after actually finishing the schematic, at least 3-5 times on the whole schematic until you get it right, be sure it is at the end. 
+
+### Verify every saved sheet
+
+Inspect the root and all referenced sheets. **Every `global_label` is a defect, even if ERC passes.** Before calling the schematic clean, replace each occurrence with direct wiring, conventional local labels, buses, hierarchical sheet pins and matching labels, or power symbols as appropriate. Trace both ends across sheet boundaries before changing scope. Verify zero global labels remain, compare the resulting connectivity with the intended netlist and rerun ERC.
 
 ### How to do research
 
