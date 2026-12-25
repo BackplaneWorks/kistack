@@ -171,7 +171,8 @@ Scripts:
 - `run.sh` (new), `requirements.in`, `requirements.txt` (new): a private
   Python environment with exact versions and hashes, the versions the lab
   tested (kicad-python 0.8.0, shapely 2.2.0, numpy 2.5.4, protobuf 5.29.6;
-  Python 3.12 or newer).
+  Python 3.12 or newer). kicad-python is since 0.9.3: 0.8.0 cannot load a
+  board with a footprint `(point …)` item (BackplaneWorks/kistack#19).
 
 SKILL.md:
 
