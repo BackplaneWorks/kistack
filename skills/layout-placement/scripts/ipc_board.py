@@ -15,6 +15,7 @@ Returns a dict with "footprints" (ref, value, x, y, rot, layer, courtyard,
 pads), "outline" (shapely Polygon), "fixed_copper" [(layer, net, polygon)]
 and "board" (the kipy Board, for edits).
 """
+import fnmatch
 import glob
 import json
 import math
@@ -141,20 +142,31 @@ def _canonical_from(start, target):
 CLIENT = os.environ.get("BACKPLANE_KICAD_ACTOR") or "works.backplane.placement"
 
 
+def _glob_sockets(pat):
+    """Sockets whose path matches a pattern. On Windows KiCad's ipc:// socket
+    is a named pipe with that path as its name, not a file, so the pipes are
+    listed instead."""
+    if os.name != "nt":
+        return glob.glob(pat)
+    return fnmatch.filter(os.listdir("\\\\.\\pipe\\"), os.path.normpath(pat))
+
+
 def _sockets():
     """Backplane's KiCad sockets: under $XDG_RUNTIME_DIR/backplane/kicad, or
     <Backplane home>/run/kicad where there is no runtime directory (macOS)."""
     if os.environ.get("LAYOUT_PLACEMENT_SOCKETS"):
         pats = [os.environ["LAYOUT_PLACEMENT_SOCKETS"]]
     else:
-        roots = [os.environ.get("XDG_RUNTIME_DIR"), f"/run/user/{os.getuid()}"]
+        roots = [os.environ.get("XDG_RUNTIME_DIR")]
+        if hasattr(os, "getuid"):  # not on Windows
+            roots.append(f"/run/user/{os.getuid()}")
         # live.sock: the open (co-editing) KiCad editor's socket, published by Backplane while
         # the person has the project open; edits there land live beside theirs
         pats = [os.path.join(r, "backplane", "kicad", "*", n) for r in roots if r
                 for n in ("live.sock", "api.sock")]
         homes = [os.environ.get("BACKPLANE_HOME")]  # never 0.14's ~/.backplane-bend: a stale home
         pats += [os.path.join(h, "run", "kicad", "*", "api.sock") for h in homes if h]
-    return sorted({os.path.realpath(p) for pat in pats for p in glob.glob(pat)})
+    return sorted({os.path.realpath(p) for pat in pats for p in _glob_sockets(pat)})
 
 
 def find_socket(board_path):

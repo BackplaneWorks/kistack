@@ -66,7 +66,8 @@ def fanout_lanes(ic, gnd, own_nets, front, track, clear):
 
 
 def main():
-    signal.signal(signal.SIGPIPE, signal.SIG_DFL)
+    if hasattr(signal, "SIGPIPE"):  # not on Windows
+        signal.signal(signal.SIGPIPE, signal.SIG_DFL)
     ap = argparse.ArgumentParser()
     ap.add_argument("board")
     ap.add_argument("--ic", required=True)
