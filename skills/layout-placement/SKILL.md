@@ -253,7 +253,10 @@ After each group of parts, check before going on:
   check is a simple grid router. Try a physical alternative (another edge,
   an earlier via, another rotation, moving the part in its way), confirm the
   rules it printed are the board's, and report the escape as unresolved if
-  none of that works.
+  none of that works. The check does not look at tracks, vias or zones. On a
+  board that already has some, add `--routed`: a connection they make on any
+  copper layer counts as routed, and the rest are routed around the tracks
+  and vias.
 - **Look.** Render the board and check for chains out of order and parts
   that block pins.
 
@@ -290,7 +293,9 @@ satisfy and why.
   Use it only when the user asks for that.
 - **Scope.** One IC per run: run a check again for each IC. Parts with four
   pads or fewer count as the IC's local parts. Local links are routed on
-  F.Cu only, and two copper layers are modelled.
+  F.Cu only, and new routes use two copper layers. `--routed` takes zones as
+  they were last filled and does not treat them as obstacles. It finds copper
+  that touches, so KiCad's DRC stays the judge of what is connected.
 - A result from these checks is a heuristic's answer under these
   assumptions. A pass is not a finished route, and a failure is not proof
   that the board cannot be routed.

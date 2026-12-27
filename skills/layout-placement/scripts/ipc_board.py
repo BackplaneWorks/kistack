@@ -26,6 +26,8 @@ from kipy import KiCad
 from kipy.board_types import to_concrete_board_shape
 from kipy.errors import ConnectionError as KiCadConnectionError
 from kipy.proto.board.board_types_pb2 import BoardLayer, PadType
+from kipy.util.board_layer import canonical_name
+from shapely import STRtree, make_valid
 from shapely.geometry import LineString, Point, Polygon
 from shapely.ops import polygonize, unary_union
 
@@ -285,6 +287,96 @@ def load(board_path, socket=None):
     outl = _polys(edge)
     return {"footprints": fps, "outline": max(outl, key=lambda p: p.area) if outl else None,
             "fixed_copper": fixed, "board": board, "path": os.path.realpath(board_path)}
+
+
+COPPER = [BoardLayer.BL_F_Cu, *range(BoardLayer.BL_In1_Cu, BoardLayer.BL_In30_Cu + 1), BoardLayer.BL_B_Cu]
+
+
+def _layer_names(first, last):
+    """Names of the copper layers from one to another, both included."""
+    i, j = sorted((COPPER.index(first), COPPER.index(last)))
+    return {canonical_name(la) for la in COPPER[i:j + 1]}
+
+
+def _track_line(t):
+    """A track's centre line; an arc is sampled every 5 degrees or finer."""
+    s, e = _mm(t.start), _mm(t.end)
+    c = t.center() if type(t).__name__ == "ArcTrack" else None
+    if c is None:
+        return LineString([s, e]) if s != e else Point(s)
+    c, m = _mm(c), _mm(t.mid)
+    a0, am, a1 = (math.atan2(p[1] - c[1], p[0] - c[0]) for p in (s, m, e))
+    sweep = (a1 - a0) % (2 * math.pi)
+    if (am - a0) % (2 * math.pi) > sweep:  # the middle point is on the other way round
+        sweep -= 2 * math.pi
+    n = max(2, math.ceil(abs(sweep) / math.radians(5)))
+    r = math.dist(c, s)
+    return LineString([s, *((c[0] + r * math.cos(a0 + sweep * k / n), c[1] + r * math.sin(a0 + sweep * k / n))
+                            for k in range(1, n)), e])
+
+
+def _net_name(item):
+    return item.net.name or None if item.net else None
+
+
+def _zone_fills(board):
+    """The filled areas of the board's netted zones, as last filled."""
+    out, unfilled = [], 0
+    for z in board.get_zones():
+        if z.is_rule_area() or not _net_name(z):
+            continue
+        fills = [(la, p) for la, ps in z.filled_polygons.items() for p in ps]
+        unfilled += not fills
+        for la, p in fills:
+            g = _poly_from_polyline(p.outline)
+            if g is None or la not in COPPER:
+                continue
+            holes = [make_valid(h) for h in map(_poly_from_polyline, p.holes) if h is not None]
+            out.append((_net_name(z), {canonical_name(la)}, make_valid(g).difference(unary_union(holes))))
+    if unfilled:
+        print(f"warning: {unfilled} zones are not filled and connect nothing here; fill them and run again",
+              file=sys.stderr)
+    return out
+
+
+def routed_copper(b):
+    """The copper that routing has put on the board: (tracks and vias, zone
+    fills), each a list of (net or None, layer names, polygon)."""
+    board = b["board"]
+    tracks = [(_net_name(t), {canonical_name(t.layer)}, _track_line(t).buffer(t.width * NM / 2))
+              for t in board.get_tracks()]
+    for v in board.get_vias():
+        d = v.padstack.drill
+        tracks.append((_net_name(v), _layer_names(d.start_layer, d.end_layer),
+                       Point(_mm(v.position)).buffer(v.diameter * NM / 2)))
+    return tracks, _zone_fills(board)
+
+
+def copper_groups(b, copper):
+    """Which pads the board's copper already joins: {id(pad): group}. Two
+    pieces of one net are joined when they touch on a layer they share.
+    copper: (net or None, layer names, polygon), as routed_copper gives it."""
+    every = _layer_names(COPPER[0], COPPER[-1])
+    pads = [p for fp in b["footprints"] for p in fp.pads if p.net]
+    items = [(p.net, every if p.through else set(p.layers), p.poly) for p in pads]
+    items += [(net, {layer}, poly) for layer, net, poly in b["fixed_copper"]]
+    items += [c for c in copper if c[0]]
+    root = list(range(len(items)))
+
+    def find(i):
+        while root[i] != i:
+            root[i] = root[root[i]]
+            i = root[i]
+        return i
+    bynet = {}
+    for i, it in enumerate(items):
+        bynet.setdefault(it[0], []).append(i)
+    for ids in bynet.values():
+        polys = [items[i][2] for i in ids]
+        for j, k in STRtree(polys).query(polys, predicate="intersects").T:
+            if j < k and items[ids[j]][1] & items[ids[k]][1]:
+                root[find(ids[j])] = find(ids[k])
+    return {id(p): find(i) for i, p in enumerate(pads)}
 
 
 def by_ref(b):
