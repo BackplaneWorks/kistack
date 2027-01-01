@@ -48,6 +48,13 @@ def fixture(d, name="fixture", *extra):
     return os.path.join(d, name + ".kicad_pcb")
 
 
+def listening(sock):
+    """The server's socket is there. On Windows it is a named pipe, not a file."""
+    if os.name == "nt":
+        return os.path.normcase(sock) in {os.path.normcase(p) for p in os.listdir("\\\\.\\pipe\\")}
+    return os.path.exists(sock)
+
+
 class Server:
     def __init__(self, cli, board, sockdir):
         os.makedirs(sockdir, exist_ok=True)
@@ -60,7 +67,7 @@ class Server:
                                    "--idle-exit", "600", board], stdout=self.log, stderr=subprocess.STDOUT, env=env,
                                   start_new_session=True)
         for _ in range(120):
-            if os.path.exists(self.sock):
+            if listening(self.sock):
                 break
             if self.p.poll() is not None:
                 raise SystemExit(f"api-server exited {self.p.returncode}; see {self.log.name}")
@@ -88,7 +95,9 @@ def run(script, *args, env=None, extra_env=None):
     e.pop("KICAD_API_SOCKET", None)
     e.update(env or {})
     e.update(extra_env or {})
-    return subprocess.run([os.path.join(SKILL, "scripts", "run.sh"), script, *args], capture_output=True, text=True, env=e, timeout=600)
+    # Windows does not start a .sh file by itself; Git for Windows brings the sh
+    sh = ["sh"] if os.name == "nt" else []
+    return subprocess.run([*sh, os.path.join(SKILL, "scripts", "run.sh"), script, *args], capture_output=True, text=True, env=e, timeout=600)
 
 
 def pose_of(board, ref, sock):
@@ -107,7 +116,8 @@ def venv_python():
     with open(os.path.join(SKILL, "requirements.txt"), "rb") as f:
         h = hashlib.sha256(f.read()).hexdigest()[:16]
     base = os.environ.get("XDG_CACHE_HOME") or os.path.expanduser("~/.cache")
-    return os.path.join(base, "kistack", "layout-placement", h, "bin", "python")
+    python = ("Scripts", "python.exe") if os.name == "nt" else ("bin", "python")
+    return os.path.join(base, "kistack", "layout-placement", h, *python)
 
 
 FAULT = r'''

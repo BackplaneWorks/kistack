@@ -75,7 +75,8 @@ def candidates(fp, pins, occ_polys, outline, lanes, lane_free, others_pads, radi
 
 
 def main():
-    signal.signal(signal.SIGPIPE, signal.SIG_DFL)
+    if hasattr(signal, "SIGPIPE"):  # not on Windows
+        signal.signal(signal.SIGPIPE, signal.SIG_DFL)
     ap = argparse.ArgumentParser()
     ap.add_argument("board")
     ap.add_argument("--ic", required=True)
