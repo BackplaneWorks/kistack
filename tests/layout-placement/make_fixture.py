@@ -83,6 +83,31 @@ def two_pin(n1, n2):
     return [pad(1, -0.48, 0, 0.56, 0.62, n1), pad(2, 0.48, 0, 0.56, 0.62, n2)]
 
 
+def routed(kind):
+    """SIG1 from U1.2 to R1.1: F.Cu to a via, In2.Cu to a second via, F.Cu
+    with an arc to R1.1. "track" crosses In2.Cu with a track, "zone" with a
+    filled zone, "cut" with the track but without the second via."""
+    n = f"(net {NETS.index('SIG1')})"
+
+    def seg(x0, y0, x1, y1, layer):
+        return f'(segment (start {x0} {y0}) (end {x1} {y1}) (width 0.15) (layer "{layer}") {n} (uuid "{u()}"))'
+
+    def via(x, y):
+        return f'(via (at {x} {y}) (size 0.5) (drill 0.25) (layers "F.Cu" "B.Cu") {n} (uuid "{u()}"))'
+    out = [seg(108.05, 99.675, 107.4, 99.675, "F.Cu"), seg(107.4, 99.675, 107.0, 99.9, "F.Cu"), via(107.0, 99.9),
+           f'(arc (start 103.52 102.8) (mid 103.6 103.4) (end 103.52 104) (width 0.15) (layer "F.Cu") {n} (uuid "{u()}"))']
+    if kind != "cut":
+        out.append(via(103.52, 102.8))
+    if kind == "zone":
+        pts = "(xy 103 99.4) (xy 107.5 99.4) (xy 107.5 103.3) (xy 103 103.3)"
+        out.append(f'(zone {n} (net_name "SIG1") (layer "In2.Cu") (uuid "{u()}") (hatch edge 0.5) '
+                   f'(connect_pads yes (clearance 0.1)) (min_thickness 0.1) (fill yes (thermal_gap 0.2) '
+                   f'(thermal_bridge_width 0.2)) (polygon (pts {pts})) (filled_polygon (layer "In2.Cu") (pts {pts})))')
+    else:
+        out.append(seg(107.0, 99.9, 103.52, 102.8, "In2.Cu"))
+    return "\n".join(out) + "\n"
+
+
 def board(rules):
     dup = [fp("R1", "10k", 116.0, 105.0, 0, two_pin("SIG2", "VDD"), crt(-0.91, -0.46, 0.91, 0.46))] if rules.dup else []
     # an RF pi chain U1.7 (ANT1) - L1 - RFN - L2 - RF port: C20 sits inline in
@@ -102,11 +127,13 @@ def board(rules):
     nets = "\n".join(f'(net {i} "{n}")' for i, n in enumerate(NETS))
     edge = f'(gr_rect (start 100 90) (end 120 110) (stroke (width 0.1) (type solid)) (fill no) (layer "Edge.Cuts") (uuid "{u()}"))'
     port = f'(gr_rect (start 116 99.6) (end 119.5 100.4) (stroke (width 0) (type solid)) (fill yes) (layer "F.Cu") (net {NETS.index("RF")}) (uuid "{u()}"))'
+    inner = '(4 "In1.Cu" signal) (6 "In2.Cu" signal) ' if rules.routed else ""
+    tracks = routed(rules.routed) if rules.routed else ""
     return f"""(kicad_pcb (version 20241229) (generator "pcbnew") (generator_version "9.0")
 (general (thickness 1.6) (legacy_teardrops no))
 (paper "A4")
 (layers
-  (0 "F.Cu" signal) (2 "B.Cu" signal)
+  (0 "F.Cu" signal) {inner}(2 "B.Cu" signal)
   (9 "F.Adhes" user "F.Adhesive") (11 "B.Adhes" user "B.Adhesive")
   (13 "F.Paste" user) (15 "B.Paste" user)
   (5 "F.SilkS" user "F.Silkscreen") (7 "B.SilkS" user "B.Silkscreen")
@@ -120,7 +147,7 @@ def board(rules):
 {nets}
 {edge}
 {port}
-""" + "\n".join(fps) + "\n)\n"
+{tracks}""" + "\n".join(fps) + "\n)\n"
 
 
 def project(rules):
@@ -157,6 +184,8 @@ def main():
     ap.add_argument("--no-project", action="store_true")
     ap.add_argument("--dup", action="store_true", help="a second footprint with the reference R1")
     ap.add_argument("--rf", action="store_true", help="an RF pi chain on U1 pin 7, one shunt inline, one off the path")
+    ap.add_argument("--routed", choices=("track", "zone", "cut"),
+                    help="four layers, with SIG1 routed from U1.2 to R1.1 over In2.Cu (cut: one via missing)")
     ap.add_argument("--klass", action="append",
                     help="NAME:track:clearance:via:netpattern[:x:pairwidth:pairgap], a net class assigned by pattern")
     ap.add_argument("--min-clearance", type=float, help="the board's min_clearance (default: --clearance)")

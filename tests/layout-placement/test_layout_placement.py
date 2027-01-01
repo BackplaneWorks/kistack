@@ -524,6 +524,41 @@ def main():
         check("other rules are read", r.returncode == 0 and "track width 0.200 mm" in r.stderr
               and "clearance 0.150 mm" in r.stderr and "via diameter 0.600 mm" in r.stderr, r.stderr)
 
+        # copper already on the board: read only with --routed
+        for kind, joined in (("track", True), ("zone", True), ("cut", False)):
+            rb = fixture(os.path.join(tmp, "routed-" + kind), kind, "--routed", kind)
+            sv = Server(cli, rb, os.path.join(tmp, "s-routed-" + kind))
+            servers.append(sv)
+            E = {"KICAD_API_SOCKET": sv.url}
+            r = run("route_check.py", rb, "--ic", "U1", "--escape", "SIG1", "--routed", env=E)
+            m = re.search(r"already connected by existing copper: local links (\d+)/\d+, escapes (\d+)/", r.stdout)
+            check(f"--routed: a link over an inner layer, and its net's escape ({kind}): {'' if joined else 'not '}connected",
+                  r.returncode == 0 and m is not None and m.groups() == (("1", "1") if joined else ("0", "0")),
+                  r.stdout + r.stderr)
+            if kind == "track":
+                r = run("route_check.py", rb, "--ic", "U1", env=E)
+                check("without --routed existing copper is not mentioned", r.returncode == 0
+                      and "existing copper" not in r.stdout and "local links routed in both orders" in r.stdout,
+                      r.stdout + r.stderr)
+            sv.stop()
+            servers.remove(sv)
+
+        # a via needs clearance on every layer it passes, a track only on its own
+        code = ("import sys; sys.path.insert(0, sys.argv[1]); import grid_router as W; "
+                "from types import SimpleNamespace as N; from shapely.geometry import box; "
+                "rules = N(track=0.15, clear=0.1, via=0.5, edge=0.2); "
+                "b = {'outline': box(0, 0, 10, 10), 'footprints': [], 'fixed_copper': []}; "
+                "plane = [('X', {'In1.Cu'}, box(0, 0, 10, 10))]; wall = [(None, {'F.Cu'}, box(4, 0, 5, 10))]; "
+                "a, c = box(2, 2, 2.5, 2.5), box(7, 7, 7.5, 7.5); "
+                "ok = lambda tracks, l, via: W.Witness(b, rules, tracks).route('A', [a], [(l, c)], via) is not None; "
+                "halves = [[('X', {'In1.Cu'}, box(x, 0, x + 5, 10))] for x in (0, 5)]; "
+                "print(ok((), 1, True), ok(plane, 0, True), ok(plane, 1, True), ok((), 0, False), ok(wall, 0, False), "
+                "*(ok(half, 1, True) for half in halves))")
+        rr = subprocess.run([venv_python(), "-s", "-B", "-c", code, os.path.join(SKILL, "scripts")], capture_output=True,
+                            text=True)
+        check("a new via keeps clear of inner-layer copper and is routed around it, a new track of copper without a net",
+              rr.stdout.split() == ["True", "True", "False", "True", "False", "True", "True"], rr.stdout + rr.stderr[-400:])
+
         # what a bp.4 save keeps, and what counts as lost
         code = ("import json, sys; sys.path.insert(0, sys.argv[1]); import sidecar as s; "
                 "v1 = {'format': 'f', 'version': 1, 'items': {'a': {'custom_properties': {'p': 'q'}, 'x': 1}, "

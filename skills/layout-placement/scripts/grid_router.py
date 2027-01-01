@@ -1,8 +1,10 @@
 """Deterministic grid router used as a routability witness.
 
-Two copper layers (F.Cu = 0, B.Cu = 1), inner layers assumed to be ground
-planes.  Each route keeps clearance to copper of other nets on its layer;
-routed tracks and vias become obstacles for later nets.
+Routes use two copper layers (F.Cu = 0, B.Cu = 1). Inner layers are assumed to
+be ground planes; tracks and vias the board already has there (2, all inner
+layers together) are met only by a new via. Each route keeps clearance to
+copper of other nets on its layer; routed tracks and vias become obstacles for
+later nets.
 """
 import heapq
 import math
@@ -21,7 +23,9 @@ SEARCH_MARGIN = 0.01
 
 
 class Witness:
-    def __init__(self, board, rules):
+    def __init__(self, board, rules, tracks=()):
+        """tracks: the tracks and vias of ipc_board.routed_copper, as obstacles.
+        Its zone fills are not: KiCad refills a zone around a new track."""
         self.b = board
         self.track, self.clear, self.via, self.edge = rules.track, rules.clear, rules.via, rules.edge
         self.outline = board["outline"]
@@ -33,7 +37,7 @@ class Witness:
         ys = y0 + np.arange(self.ny) * GRID
         self.X, self.Y = np.meshgrid(xs, ys)
         # copper by layer: list of (net, polygon)
-        self.copper = {0: [], 1: []}
+        self.copper = {0: [], 1: [], 2: []}
         for fp in board["footprints"]:
             for p in fp.pads:
                 lays = p.layers
@@ -48,6 +52,9 @@ class Witness:
                 self.copper[0].append((net, poly))
             elif layer == "B.Cu":
                 self.copper[1].append((net, poly))
+        for net, layers, poly in tracks:
+            for layer in {{"F.Cu": 0, "B.Cu": 1}.get(name, 2) for name in layers}:
+                self.copper[layer].append((net, poly))
         inner = self.outline.buffer(-(self.edge + self.track / 2))
         self.inside = shapely.contains_xy(inner, self.X, self.Y)
         vinner = self.outline.buffer(-(self.edge + self.via / 2))
@@ -86,7 +93,9 @@ class Witness:
         """goal: list of (layer, polygon) or the string 'edge'.  Returns path length or None."""
         r = self.clear + self.track / 2
         free = [self.inside & ~self.blocked(net, l, r) for l in (0, 1)]
-        vfree = self.via_inside & ~self.blocked(net, 0, self.clear + self.via / 2) & ~self.blocked(net, 1, self.clear + self.via / 2)
+        vfree = self.via_inside.copy()
+        for l in self.copper:
+            vfree &= ~self.blocked(net, l, self.clear + self.via / 2)
         start = []
         for l in layers_start:
             sm = np.zeros(self.X.shape, bool)
@@ -183,7 +192,7 @@ class Witness:
                 if pts:
                     pieces.append((cur, seg(pts)))
                 v = Point(xy(n)).buffer(self.via / 2, 12)
-                pieces += [(0, v), (1, v)]
+                pieces += [(l, v) for l in self.copper]
                 cur, pts = n[0], [xy(n)]
             else:
                 pts.append(xy(n))
