@@ -79,8 +79,7 @@ def joined(b, copper, links, esc):
             {n for n in esc if len(netpads.get(n, [])) > 1 and len({group[id(p)] for p in netpads[n]}) == 1})
 
 
-def run(path, rules, ic_ref, gnd, no_escape, order_links=None, order_esc=None, extra=(), with_routed=False):
-    b = geom.load(path)
+def run(b, path, rules, ic_ref, gnd, no_escape, order_links=None, order_esc=None, extra=(), with_routed=False):
     fps = geom.by_ref(b)
     if ic_ref not in fps:
         sys.exit(f"no footprint {ic_ref} on {path}")
@@ -125,14 +124,15 @@ def main():
                     help="count what the board's tracks, vias and zone fills already connect, and route around them")
     R.add_flags(ap)
     a = ap.parse_args()
-    rules = R.resolve(a.board, a, geom.load(a.board))
+    b = geom.load(a.board)
+    rules = R.resolve(a.board, a, b)
     # A placement that routes in only one order is fragile. Route twice,
     # shortest links first and longest links first, and report what fails in
     # either order.
-    links, esc, lf1, ef1, lj, ej = run(a.board, rules, a.ic, a.ground, a.no_escape, extra=a.escape,
+    links, esc, lf1, ef1, lj, ej = run(b, a.board, rules, a.ic, a.ground, a.no_escape, extra=a.escape,
                                        with_routed=a.routed)
     rev = list(range(len(links)))[::-1]
-    _, _, lf2, ef2, _, _ = run(a.board, rules, a.ic, a.ground, a.no_escape, rev, esc[::-1], extra=a.escape,
+    _, _, lf2, ef2, _, _ = run(b, a.board, rules, a.ic, a.ground, a.no_escape, rev, esc[::-1], extra=a.escape,
                                with_routed=a.routed)
     lf = sorted(set(lf1) | set(lf2))
     ef = [n for n in esc if n in set(ef1) | set(ef2)]

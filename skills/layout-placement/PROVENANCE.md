@@ -142,7 +142,10 @@ Scripts:
 - `move.py` refuses to move a footprint with custom properties: bp.4's
   partial footprint update drops them (found by the tests).
 - `grid_router.py`: the rules are the `Witness`'s, from `rules.py`. The
-  unused `via_site_gap`, which had the built-in rules, is gone.
+  unused `via_site_gap`, which had the built-in rules, is gone. The copper
+  near each grid point is counted once and kept, and long searches measure
+  whole rings of cells with numpy; the paths are the same as before
+  (`test_grid_router.py` holds the fast search against the plain one).
 - `route_check.py`, `placement_audit.py`, `local_search.py`,
   `group_search.py`: the rules flags and `rules.py`; a clear error for a
   part that is not on the board; `route_check.py` states its scope and what
