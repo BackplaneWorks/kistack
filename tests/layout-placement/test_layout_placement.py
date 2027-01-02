@@ -346,19 +346,26 @@ def main():
             text = f.read()
         check("saved file has the new position", re.search(r"\(at\s+104\.6\s+98\.4\s+90\)|\(translate\s+104\.6\s+98\.4\)\s*\(rotate\s+90\)", text) is not None,
               "C1 position not found in the file")
-        # every sentinel survives the save: extension records in the companion
-        # (now version 2), the custom property in the board file itself
+        # eCAD keeps the v1 companion alongside the original board format.
+        # A migrating writer must still pass the v2 and native-property checks.
         kept = json.load(open(companion)) if os.path.exists(companion) else {}
-        check("companion extension sentinels survive --save", kept.get("version") == 2
-              and kept.get("extensions") == want_ext, json.dumps(kept)[:400])
-        check("custom property sentinel moved into the board file",
-              re.search(r'\(custom_property\s+"fixture\.note"\s+"kept"', open(board).read()) is not None)
-        check("--save says what it kept", "2 extension records kept" in r.stdout, r.stdout)
-        # a version 2 companion survives a second save
+        preserved = kept.get("version") == 1
+        if preserved:
+            check("version 1 companion unchanged", open(companion, "rb").read() == comp_good)
+            check("--save reports retained properties", "properties remain in it" in r.stdout, r.stdout)
+        else:
+            check("companion extension sentinels survive --save", kept.get("version") == 2
+                  and kept.get("extensions") == want_ext, json.dumps(kept)[:400])
+            check("custom property sentinel moved into the board file",
+                  re.search(r'\(custom_property\s+"fixture\.note"\s+"kept"', open(board).read()) is not None)
+            check("--save says what it kept", "2 extension records kept" in r.stdout, r.stdout)
         r = run("move.py", board, "C1=104.6,98.3,90", "--save", env=S1)
-        kept = json.load(open(companion)) if os.path.exists(companion) else {}
-        check("version 2 companion survives another save", r.returncode == 0 and kept.get("extensions") == want_ext,
+        check("companion survives another save", r.returncode == 0 and json.load(open(companion)) == kept,
               r.stderr + json.dumps(kept)[:300])
+        if preserved:
+            # Exercise v2 repair independently, without discarding the v1 backup.
+            with open(companion, "w") as f:
+                json.dump({"format": meta["format"], "version": 2, "extensions": want_ext}, f)
         # a save that drops a record: it is put back
         r = subprocess.run([venv_python(), "-s", fault, os.path.join(SKILL, "scripts"),
                             os.path.join(SKILL, "scripts", "move.py"), board, "C1=104.6,98.4,90", "--save"],
@@ -367,6 +374,9 @@ def main():
         check("an extension record the save dropped is put back", r.returncode == 0
               and "put back 1 extension record" in r.stdout and kept.get("extensions") == want_ext,
               r.stdout + r.stderr + json.dumps(kept)[:300])
+        if preserved:
+            with open(companion, "wb") as f:
+                f.write(comp_good)
         # the saved board and its companion load again
         s4 = Server(cli, board, os.path.join(tmp, "s4"))
         servers.append(s4)
@@ -566,7 +576,7 @@ def main():
                 "e, p = s.expected(v1); "
                 "v2 = {'version': 2, 'extensions': {'a': {'x': 2}}}; "
                 "print(json.dumps([e, p, s.lost_extensions(e, v2), s.lost_extensions(e, None), "
-                "s.lost_properties(p, '(custom_property \"p\" \"q\" (at 0 0))'), s.lost_properties(p, '')]))")
+                "s.lost_properties(p, '(kicad_pcb (footprint (uuid \"a\") (custom_property \"p\" \"q\")))'), s.lost_properties(p, '')]))")
         rr = subprocess.run([sys.executable, "-I", "-B", "-c", code, os.path.join(SKILL, "scripts")], capture_output=True,
                             text=True)
         check("the save's mapping and the loss checks",

@@ -13,6 +13,10 @@ version 2 (backplane_document_metadata.cpp):
   key is no item KiCad applies them to; with no extensions left, the file is
   removed.
 
+Backplane-eCAD can preserve version 1 alongside the original board format.
+An unchanged companion then keeps the properties under their original item
+keys. Never rebuild that file from extension records alone.
+
 move.py --save therefore:
 
 1. before any change, reads the companion and refuses to go on when a save
@@ -144,15 +148,37 @@ def lost_extensions(want, data):
             for k, rec in want.items() if any(have.get(k, {}).get(n) != v for n, v in rec.items())}
 
 
+# Read only direct children. A footprint and its pads can have the same
+# property, and the UUID may occur after the property in the saved file.
+_TOKEN = re.compile(r'"(?:[^"\\]|\\.)*"|[()]|[^\s()"]+')
+
+
 def lost_properties(props, board_text):
-    out = []
-    for key, ps in props.items():
-        for name, value in ps.items():
-            # items keep them as (custom_property ...), the board root as (property ...)
-            pat = r'\((?:custom_)?property\s+"%s"\s+"%s"' % (re.escape(json.dumps(name)[1:-1]), re.escape(json.dumps(value)[1:-1]))
-            if not re.search(pat, board_text):
-                out.append(f"{key}:{name}")
-    return out
+    if not props:
+        return []
+    have = {}
+    stack = []
+    for match in _TOKEN.finditer(board_text):
+        token = match.group()
+        if token == "(":
+            stack.append(([], {}))
+        elif token == ")" and stack:
+            words, fields = stack.pop()
+            if not words:
+                continue
+            head = words[0]
+            if stack and head in ("uuid", "tstamp") and len(words) == 2:
+                stack[-1][1]["id"] = words[1].strip('"')
+            if stack and len(words) == 3 and head == ("property" if len(stack) == 1 else "custom_property"):
+                name, value = (json.loads(s, strict=False) for s in words[1:])
+                stack[-1][1].setdefault("props", {})[name] = value
+            key = "root" if head == "kicad_pcb" else fields.get("id")
+            if key in props:
+                have[key] = fields.get("props", {})
+        elif stack and len(stack[-1][0]) < 4:
+            stack[-1][0].append(token)
+    return [f"{key}:{name}" for key, ps in props.items() for name, value in ps.items()
+            if have.get(key, {}).get(name) != value]
 
 
 def after_save(snap):
@@ -160,11 +186,19 @@ def after_save(snap):
     when the companion could not be kept."""
     if snap.data is None:
         return None
-    with open(snap.board) as f:
-        props = lost_properties(snap.props, f.read())
+    raw, data = _read(snap.path)
+    if raw is not None and (not isinstance(data, dict) or data.get("format") != FORMAT
+                            or data.get("version") != 2):
+        if raw == snap.raw and snap.data["version"] == 1:
+            return f"{os.path.basename(snap.path)}: version 1 companion kept unchanged, properties remain in it"
+        raise ValueError(f"{snap.path} changed during the save, left untouched")
+    if snap.props:
+        with open(snap.board) as f:
+            props = lost_properties(snap.props, f.read())
+    else:
+        props = []
     if props:
         raise ValueError(f"the saved board lacks custom properties {props[:5]} from {os.path.basename(snap.path)}")
-    raw, data = _read(snap.path)
     lost = lost_extensions(snap.ext, data)
     if not lost:
         n = len(snap.ext)
