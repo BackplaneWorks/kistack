@@ -45,7 +45,7 @@ Important project artifacts:
 - Blender source: `build/product-renders/VL53L9CX_STEMMA_QT.glb`.
 - Final scene: `build/product-renders/VL53L9CX_STEMMA_QT-product-renders.blend`.
 - PNGs: `VL53L9CX-STEMMA-QT-hero.png`, `VL53L9CX-STEMMA-QT-top.png`, `VL53L9CX-STEMMA-QT-sensor-detail.png`, and `VL53L9CX-STEMMA-QT-back.png`.
-- Gallery: `VL53L9CX-render-gallery.html`, served in the current setup at `http://100.64.84.41:8765/`.
+- Gallery: `VL53L9CX-render-gallery.html`, served in the current setup at `http://127.0.0.1:8765/`.
 - Latest DRC report: `build/render-review/drc-latest-render.rpt`. The current project was rendered under the user’s prior override despite 12 violations, 53 unconnected items, and one schematic-parity issue.
 
 The current project intentionally has no rendered through-hole pin-header model. Its footprint/pads remain in KiCad. Y1’s missing vendor STEP is handled by the custom oscillator fallback in the Blender script.
