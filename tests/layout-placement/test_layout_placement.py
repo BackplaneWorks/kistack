@@ -322,6 +322,7 @@ def main():
         # another writer between the move and the save: nothing saved, parts put back
         for what, path in (("sidecar", companion), ("board", board)):
             keep = open(path, "rb").read()
+            st = os.stat(path)
             r = subprocess.run([venv_python(), "-s", fault, os.path.join(SKILL, "scripts"),
                                 os.path.join(SKILL, "scripts", "move.py"), board, "C1=103.5,97.5,0", "--save"],
                                capture_output=True, text=True, env={**e, "FAULT": what})
@@ -335,6 +336,8 @@ def main():
                       json.loads(other).get("x-other-writer") is True)
             with open(path, "wb") as f:
                 f.write(keep)
+            # eCAD 18 refuses to save over a board file with another time than it read
+            os.utime(path, ns=(st.st_atime_ns, st.st_mtime_ns))
 
         # --save writes the configured board, and nothing else
         cfg_before = sha(os.path.join(proj, ".backplane.json"))
