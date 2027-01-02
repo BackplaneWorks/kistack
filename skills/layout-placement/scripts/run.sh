@@ -62,4 +62,8 @@ except OSError:
   trap - EXIT
   [ -f "$env/.ready" ] || { echo "run.sh: could not set up $env" >&2; exit 1; }
 fi
+# compiled files go beside the environment, never into the skill's folder, and
+# save compiling every package again at each start
+unset PYTHONDONTWRITEBYTECODE
+export PYTHONPYCACHEPREFIX="$env/pycache"
 exec "$(python_in "$env")" -s "$here/$script" "$@"
